@@ -33,7 +33,7 @@ impl AgentKind {
             AgentKind::Claude => "Claude Code",
             AgentKind::Codex => "Codex",
             AgentKind::CodexSandbox => "Codex sandbox",
-            AgentKind::Gemini => "Gemini CLI",
+            AgentKind::Gemini => "Gemini",
             AgentKind::OpenCode => "OpenCode",
             AgentKind::Copilot => "Copilot CLI",
             AgentKind::Aider => "Aider",
@@ -68,7 +68,7 @@ pub fn needs_cmd(name_lc: &str) -> bool {
     matches!(
         name_lc,
         "node.exe" | "bun.exe" | "deno.exe" | "python.exe" | "python3.exe" | "pythonw.exe" | "py.exe"
-            | "claude.exe" | "codex.exe"
+            | "claude.exe" | "codex.exe" | "agy.exe" | "language_server_windows_x64.exe"
     )
 }
 
@@ -98,6 +98,21 @@ pub fn classify(name_lc: &str, cmd: Option<&str>) -> Option<AgentKind> {
         "codex-windows-sandbox-service.exe" => Some(AgentKind::CodexSandbox),
         "opencode.exe" => Some(AgentKind::OpenCode),
         "gemini.exe" => Some(AgentKind::Gemini),
+        "agy.exe" => {
+            // mic-serve relays the microphone to a remote CLI session rather than running one.
+            if cmd_lc.contains("--type=") || cmd_lc.contains(" mic-serve") {
+                None
+            } else {
+                Some(AgentKind::Gemini)
+            }
+        }
+        "language_server_windows_x64.exe" => {
+            if cmd_lc.contains("antigravity") {
+                Some(AgentKind::Gemini)
+            } else {
+                None
+            }
+        }
         "copilot.exe" => Some(AgentKind::Copilot),
         "aider.exe" => Some(AgentKind::Aider),
         "cursor-agent.exe" => Some(AgentKind::Cursor),
@@ -148,6 +163,7 @@ fn host_label(name_lc: &str, cmd_lc: Option<&str>) -> Option<&'static str> {
         "code - insiders.exe" => Some("VS Code Insiders"),
         "cursor.exe" => Some("Cursor"),
         "windsurf.exe" => Some("Windsurf"),
+        "antigravity.exe" | "antigravity ide.exe" => Some("Antigravity"),
         "windowsterminal.exe" | "openconsole.exe" => Some("Terminal"),
         "wezterm-gui.exe" => Some("WezTerm"),
         "alacritty.exe" => Some("Alacritty"),
@@ -786,6 +802,14 @@ mod tests {
         assert_eq!(classify("claude.exe", Some(r#""C:\Users\b\AppData\Local\AnthropicClaude\app-1.0\claude.exe" --type=renderer"#)), None);
         assert_eq!(classify("codex.exe", Some("codex.exe app-server")), Some(AgentKind::Codex));
         assert_eq!(classify("node.exe", Some(r"node C:\npm\node_modules\@google\gemini-cli\dist\index.js")), Some(AgentKind::Gemini));
+        assert_eq!(classify("agy.exe", Some(r"C:\Users\b\.t3\tools\antigravity-acp\agy.exe acp --gemini-dir C:\x")), Some(AgentKind::Gemini));
+        assert_eq!(classify("agy.exe", Some("agy.exe mic-serve")), None);
+        assert_eq!(
+            classify("language_server_windows_x64.exe", Some(r"C:\Utils\Antigravity\resources\app\extensions\antigravity\bin\language_server_windows_x64.exe")),
+            Some(AgentKind::Gemini)
+        );
+        assert_eq!(classify("language_server_windows_x64.exe", Some(r"C:\Windsurf\bin\language_server_windows_x64.exe")), None);
+        assert_eq!(host_label("antigravity.exe", None), Some("Antigravity"));
         assert_eq!(classify("node.exe", Some("node server.js")), None);
         assert_eq!(classify("python.exe", Some("python -m aider --model x")), Some(AgentKind::Aider));
     }

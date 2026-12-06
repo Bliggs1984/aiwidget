@@ -11,7 +11,7 @@ one has started, and how much CPU and memory that work uses.
 (Windows 10 or 11, 64-bit, one file, nothing to install). Windows may warn that it's unsigned:
 click **More info**, then **Run anyway**.
 
-- **Agents it recognises:** Claude Code, Codex, Gemini CLI, OpenCode, Copilot CLI, Aider,
+- **Agents it recognises:** Claude Code, Codex, Gemini (CLI and Antigravity), OpenCode, Copilot CLI, Aider,
   Cursor Agent, Amp, Goose, Qwen Code, Droid. It also shows the app hosting each one (T3 Code,
   Codex app, VS Code, Terminal and so on) and the project folder.
 - **Per task:** a short description ("Compiling Rust", "Searching files for "foo"", "Dev

@@ -134,7 +134,8 @@ pub fn effective_command(cmdline: &str) -> String {
         if (first.contains('\\') || first.contains('/')) && !first.contains('=') && first.to_ascii_lowercase().ends_with(".exe") {
             let name = prog_name(first);
             let rest_at = find_token_end(&cur);
-            return format!("{}{}", name, &cur[rest_at..]).trim().to_string();
+            let head = if name.contains(char::is_whitespace) { format!("\"{name}\"") } else { name };
+            return format!("{}{}", head, &cur[rest_at..]).trim().to_string();
         }
     }
     cur
@@ -198,13 +199,35 @@ fn unwrap_once(cmd: &str) -> Option<String> {
                     .chunks_exact(2)
                     .map(|c| u16::from_le_bytes([c[0], c[1]]))
                     .collect();
-                return Some(String::from_utf16_lossy(&u16s));
+                return Some(strip_pwsh_preamble(&String::from_utf16_lossy(&u16s)));
             }
             let rest = after_flag(cmd, &["-command", "-c"])?;
-            Some(quoted_arg(rest).replace("\\\"", "\""))
+            Some(strip_pwsh_preamble(&quoted_arg(rest).replace("\\\"", "\"")))
         }
         _ => None,
     }
+}
+
+/// Strip the PowerShell UTF-8 encoding setup preamble that agents (such as Antigravity)
+/// prepend to every command:
+/// `try { $OutputEncoding = ...; [Console]::OutputEncoding = ... } catch {}; <cmd>`
+fn strip_pwsh_preamble(s: &str) -> String {
+    let t = s.trim_start();
+    let tl = t.to_ascii_lowercase();
+    if tl.starts_with("try") && tl[3..].trim_start().starts_with('{') {
+        if let Some(catch_pos) = tl.find("catch") {
+            if tl[..catch_pos].contains("outputencoding") {
+                if let Some(rel_end) = tl[catch_pos + 5..].find('}') {
+                    let end = catch_pos + 5 + rel_end + 1;
+                    let rest = t[end..].trim_start_matches(|c: char| c.is_whitespace() || c == ';');
+                    if !rest.is_empty() {
+                        return rest.to_string();
+                    }
+                }
+            }
+        }
+    }
+    s.to_string()
 }
 
 /// Split on shell separators outside quotes: && || ; |
@@ -272,7 +295,7 @@ fn first_real_segment(cmd: &str) -> String {
             }
         }
         let p = prog_name(first);
-        if p.starts_with("$env:") || SETUP_PROGS.contains(&p.as_str()) {
+        if p.starts_with("$env:") || p.starts_with("[console]::") || SETUP_PROGS.contains(&p.as_str()) {
             continue;
         }
         return s.clone();
@@ -786,6 +809,32 @@ EOF"), None);
         ] {
             assert_eq!(describe(cmd), "Shell command", "{cmd}");
         }
+    }
+
+    #[test]
+    fn unwraps_antigravity_pwsh_preamble_and_acp_mcp_bridge() {
+        let c = r#""C:\Program Files\PowerShell\7\pwsh.exe" -Command "try { $OutputEncoding = [System.Text.UTF8Encoding]::new($false); [Console]::OutputEncoding = $OutputEncoding } catch {}; cargo build --release""#;
+        let e = effective_command(c);
+        assert_eq!(e, "cargo build --release");
+        assert_eq!(describe(&e), "Compiling Rust");
+
+        let bare = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); git status";
+        assert_eq!(describe(bare), "Checking git status");
+
+        // Regular user try/catch blocks without OutputEncoding are left alone.
+        let user_try = r#"pwsh -Command "try { Do-Thing } catch {}; echo done""#;
+        assert_eq!(describe(&effective_command(user_try)), "Shell command");
+
+        // Spaces in the executable name must stay grouped so acp-mcp-bridge stays within the
+        // first tokens checked by mcp_name.
+        let bridge = r#""C:\Users\b\AppData\Local\Programs\t3code\T3 Code (Nightly).exe" C:\Users\b\AppData\Local\Programs\t3code\resources\server.asar\apps\server\dist\bin.mjs acp-mcp-bridge"#;
+        let eb = effective_command(bridge);
+        assert_eq!(mcp_name(&eb).as_deref(), Some("acp-bridge"));
+        assert_eq!(describe(&eb), "MCP server: acp-bridge");
+
+        // Spaces in an ordinary tool path stay intact too.
+        let spaced = effective_command(r#""C:\Program Files\Acme\my tool.exe" --flag x"#);
+        assert_eq!(describe(&spaced), "Running my tool");
     }
 
     #[test]
